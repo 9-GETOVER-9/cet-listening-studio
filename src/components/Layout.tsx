@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { NAV_ITEMS, isNavigationActive, isPracticePath } from '@/config/navigation'
 import { cn } from '@/lib/utils'
 import { AccountSyncStatus } from '@/components/AccountSyncStatus'
+import { StudioFlagsProvider } from '@/components/StudioFlagsProvider'
 import { saveLearningResume, useAccountSyncStatus } from '@/lib/accountSync'
 
 function PageLoading() {
@@ -29,7 +30,7 @@ export function Layout() {
   // These exercises save their current sentence; their original URL may point to an older target.
   useEffect(() => { if (!/^\/(card|nce\/shadowing)\//.test(location.pathname) && !location.pathname.startsWith('/jiufen')) void saveLearningResume(owner, location.pathname + location.search) }, [owner, location.pathname, location.search])
 
-  return (
+  return <StudioFlagsProvider>
     <div className={cn('app-shell min-h-dvh bg-[var(--app-paper)] text-[var(--app-ink)]', !focusedJiufenReview && 'lg:grid lg:grid-cols-[224px_minmax(0,1fr)]')}>
       <a href="#content" className="fixed left-4 top-[-5rem] z-[100] bg-[var(--app-ink)] px-4 py-2 text-sm text-white focus:top-4">跳到主要内容</a>
       {!focusedJiufenReview && <aside className="sticky top-0 hidden h-dvh flex-col border-r border-[var(--app-line)] bg-[var(--app-surface)] px-5 py-8 lg:flex">
@@ -63,5 +64,5 @@ export function Layout() {
         ))}
       </nav>}
     </div>
-  )
+  </StudioFlagsProvider>
 }

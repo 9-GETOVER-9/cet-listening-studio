@@ -28,6 +28,9 @@ const Profile = lazyWithRecovery(() => import('@/pages/Profile'))
 const LearningStats = lazyWithRecovery(() => import('@/pages/LearningStats'))
 const Feedback = lazyWithRecovery(() => import('@/pages/Feedback'))
 const Admin = lazyWithRecovery(() => import('@/pages/Admin'))
+const Community = lazyWithRecovery(() => import('@/pages/Community'))
+const Messages = lazyWithRecovery(() => import('@/pages/Messages'))
+const StudioMarket = lazyWithRecovery(() => import('@/pages/StudioMarket'))
 
 export const router = createBrowserRouter([
   {
@@ -72,6 +75,10 @@ export const router = createBrowserRouter([
       { path: 'profile', element: <Profile /> },
       { path: 'profile/stats', element: <LearningStats /> },
       { path: 'feedback', element: <Feedback /> },
+      { path: 'community', element: <Community /> },
+      { path: 'community/:postId', element: <Community /> },
+      { path: 'messages', element: <Messages /> },
+      { path: 'market', element: <StudioMarket /> },
     ],
   },
 ])

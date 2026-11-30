@@ -5,12 +5,15 @@ import { CalendarCheck } from 'lucide-react'
 import { useSettingsStore } from '@/store/settingsStore'
 import { useLocalDay } from '@/hooks/useLocalDay'
 import { getDailyEncouragement } from '@/lib/dailyEncouragement'
+import { useStudioFlag } from '@/lib/studioFlags'
+import { claimStudioDailyPoint } from '@/lib/studioMarket'
 import { Button } from './ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 
 export function DailyCheckIn({ userId, ready }: { userId?: string; ready: boolean }) {
   const navigate = useNavigate()
+  const rewardsEnabled = useStudioFlag('market')
   const today = useLocalDay()
   const lastDate = useSettingsStore(s => s.lastCheckinDate)
   const streak = useSettingsStore(s => s.consecutiveDays)
@@ -29,7 +32,17 @@ export function DailyCheckIn({ userId, ready }: { userId?: string; ready: boolea
     try {
       const result = await signIn()
       if (useSettingsStore.getState().currentUserId !== userId) return
-      if (result.success) setCelebration({ quote: getDailyEncouragement(), message: result.message, streak: useSettingsStore.getState().consecutiveDays })
+      if (result.success) {
+        setCelebration({ quote: getDailyEncouragement(), message: result.message, streak: useSettingsStore.getState().consecutiveDays })
+        if (rewardsEnabled) {
+          try {
+            const reward = await claimStudioDailyPoint()
+            if (useSettingsStore.getState().currentUserId === userId && reward.claimed) toast.success('商城积分 +1')
+          } catch {
+            if (useSettingsStore.getState().currentUserId === userId) toast.info('积分暂未到账，可前往商城补领今日积分。')
+          }
+        }
+      }
       else toast.info(result.message)
     } catch { toast.error('签到失败，请检查网络后重试') }
     finally { pending.current = false; setBusy(false) }

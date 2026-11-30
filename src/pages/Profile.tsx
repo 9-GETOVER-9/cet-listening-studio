@@ -27,6 +27,7 @@ import { usePro } from '@/hooks/usePro'
 import { AchievementGrid, type Achievement } from '@/components/AchievementBadge'
 import { ListeningTimeStats } from '@/components/ListeningTimeStats'
 import { DailyCheckIn } from '@/components/DailyCheckIn'
+import { StudioLinks, StudioNickname } from '@/components/StudioLinks'
 import { clearOwnedListeningTime } from '@/lib/audioTimeTracker'
 import { AccountSyncPanel } from '@/components/AccountSyncStatus'
 import { clearAccountLearning, useAccountSyncStatus } from '@/lib/accountSync'
@@ -347,6 +348,8 @@ export default function Profile() {
     <Tabs value={selectedTab} onValueChange={value => setSearchParams({ tab: value }, { replace: true })}>
       <TabsList className="mb-4 grid h-auto w-full grid-cols-3" aria-label="个人中心分类"><TabsTrigger value="overview" className="min-h-11">学习概览</TabsTrigger><TabsTrigger value="preferences" className="min-h-11">练习设置</TabsTrigger><TabsTrigger value="account" className="min-h-11">账号与会员</TabsTrigger></TabsList>
       <TabsContent value="overview" className="space-y-4">{activityError && <div role="alert" className="quiet-surface p-4 text-sm">活动记录暂时无法读取。<Button variant="outline" className="ml-2" onClick={() => setRetry(value => value + 1)}>重试</Button></div>}        <DailyCheckIn userId={user?.id} ready={!authLoading} />
+        <StudioLinks account />
+        {user && <StudioNickname userId={user.id} />}
         <ListeningTimeStats owner={user?.id ?? 'guest'} ready={!authLoading} />
 
         <Card>

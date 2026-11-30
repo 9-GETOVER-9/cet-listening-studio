@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Check, Headphones, RotateCcw, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { QuietPageHeader } from '@/components/QuietPageHeader'
+import { StudioDiscussionLink } from '@/components/StudioLinks'
 import { IELTSWalkman } from '@/components/IELTSWalkman'
 import { IELTSHistory } from '@/components/IELTSHistory'
 import { IELTSFrequencyReview } from '@/components/IELTSFrequencyReview'
@@ -359,6 +360,7 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
     <div data-practice={active ? '' : undefined} className="quiet-page space-y-5">
       {!active && <QuietPageHeader eyebrow="IELTS · Listen & Learn" title="雅思语料库。"
         description="听发音，写出单词；也可以按章、按单元开启中英双语随身听。" />}
+      {!active && <StudioDiscussionLink lesson="/ielts/listening" />}
       {!active && <div className="flex flex-wrap gap-2" aria-label="选择语料库">
         {(['wanglu', 'frequency'] as const).map(value => <Button key={value} variant={book === value ? 'default' : 'outline'} aria-pressed={book === value} disabled={frequencyHistoryPending}
           onClick={() => { if (value === book) return; stopAudio(); setRoundCards(new Map()); setCorpus(null); setLoadError(''); setBook(value); if (value === 'wanglu' && mode === 'notes') setMode('dictation'); setChapter(value === 'wanglu' ? 3 : 1); setSection('all'); dispatch({ type: 'start', queue: [] }) }}>

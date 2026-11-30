@@ -4,6 +4,7 @@ import { liveQuery } from 'dexie'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { QuietPageHeader } from '@/components/QuietPageHeader'
+import { StudioDiscussionLink } from '@/components/StudioLinks'
 import { IELTSReadingNotes } from '@/components/IELTSReadingNotes'
 import { IELTSReadingSession } from '@/components/IELTSReadingSession'
 import { ReadingLoadStatus } from '@/components/ReadingLoadStatus'
@@ -121,6 +122,7 @@ function ReadingStudy({ owner }: { owner: string }) {
   return <div data-practice={active ? '' : undefined} className="quiet-page">
     <Link to="/ielts" className="mb-6 inline-block text-sm text-[var(--app-muted)]">← 雅思专区</Link>
     {!active && <QuietPageHeader eyebrow="IELTS · READING 538" title="雅思阅读同义替换。" description="阅读 538 第一章。练习考点词，并按间隔复习。" />}
+    {!active && <StudioDiscussionLink lesson="/ielts/reading-538" />}
     {!active && <div className="mb-5 flex flex-wrap gap-2">
       <Button asChild className="h-auto min-h-11 max-w-full whitespace-normal"><Link to="/ielts/reading-538/match">{hasMatchProgress(owner) ? '继续考点对应消消乐' : '开始考点对应消消乐'}</Link></Button>
       {corpus && data && <Button asChild variant="outline"><a href="#reading-lookup">查找词条</a></Button>}

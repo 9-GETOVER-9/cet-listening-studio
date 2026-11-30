@@ -1,0 +1,4 @@
+project_id = "listening-studio"
+
+[functions.studio-payment-notify]
+verify_jwt = false

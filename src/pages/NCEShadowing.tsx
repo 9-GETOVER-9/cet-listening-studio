@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { StudioDiscussionLink } from '@/components/StudioLinks';
 import { ArrowLeft, ChevronLeft, ChevronRight, Mic, Settings2, Volume2, Square } from 'lucide-react';
 import '@/styles/nceShadowing.css';
 import { NCEPracticePanel } from '@/components/NCEPracticePanel';
@@ -382,6 +383,7 @@ function ShadowingStudy({ owner, moduleId, range, targetId, isPro, recordingOpen
         </div>
         <span aria-label="当前句进度" className="nce-position">{session.position + 1} / {session.queue.length}</span>
       </header>
+      {!locked && !saving && !recordingBusy && !error && <StudioDiscussionLink lesson={`/nce/shadowing/${encodeURIComponent(moduleId)}`} />}
       {loadError && <div role="alert" className="nce-error"><p>{loadError}</p><Button disabled={saving || !!error} onClick={() => setAttempt(v => v + 1)}>重试读取</Button></div>}
       {error && <div role="alert" className="nce-error"><p>{error}</p><Button disabled={saving} onClick={() => { void retrySave(); }}>重试保存</Button></div>}
       {locked ? <p role="alert">该课程需要 PRO 权限。</p> : session.finished ? <section className="nce-source-card space-y-4">

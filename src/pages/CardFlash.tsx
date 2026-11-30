@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { FSRSButtons } from '@/components/FSRSButtons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { StudioDiscussionLink } from '@/components/StudioLinks'
 import { Card, CardContent } from '@/components/ui/card'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -482,7 +483,10 @@ export default function CardFlash() {
         <div className="w-full max-w-4xl">
           <div className="mb-3 flex items-center justify-between px-1 text-xs text-[var(--app-muted)]">
             <span>听力精练</span>
-            <span>{currentIndex + 1} / {cards.length}</span>
+            <div className="flex flex-wrap items-center justify-end gap-1">
+              {!isNotebookReview && moduleId && <StudioDiscussionLink lesson={`/card/${encodeURIComponent(moduleId)}`} />}
+              <span>{currentIndex + 1} / {cards.length}</span>
+            </div>
           </div>
           <div className="mb-4 h-1 overflow-hidden rounded-full bg-[var(--app-paper-2)]" aria-hidden="true">
             <div className="h-full rounded-full bg-[var(--app-accent)] transition-[width] duration-500 ease-out" style={{ width: `${cards.length ? ((currentIndex + 1) / cards.length) * 100 : 0}%` }} />

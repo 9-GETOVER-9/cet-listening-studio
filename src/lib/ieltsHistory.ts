@@ -3,7 +3,7 @@ import { summarizeResults, type DictationResult, type IELTSBook } from './ieltsD
 
 export interface IELTSHistoryRecord {
   id: string; owner: string; book: IELTSBook; chapter: number; section: string; groupLabel?: string
-  corpusVersion: string; startedAt: number; finishedAt: number; total: number; practice?: boolean
+  corpusVersion: string; startedAt: number; finishedAt: number; total: number; practice?: boolean; delayedFeedback?: boolean
   answered: number; passed: number; failed: number; accuracy: number; completed: boolean
 }
 export type IELTSHistoryInput = Omit<IELTSHistoryRecord, 'answered' | 'passed' | 'failed' | 'accuracy' | 'completed'> & { results: DictationResult[] }

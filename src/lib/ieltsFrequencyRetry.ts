@@ -1,17 +1,27 @@
-import { dictationReducer, emptyDictation, type DictationAction, type DictationState } from './ieltsDictation'
+import { dictationReducer, emptyDictation, type DictationAction, type DictationResult, type DictationState } from './ieltsDictation'
 import type { FrequencyReason } from './ieltsFrequencyProgress'
 
 export interface FrequencyRetryState extends DictationState {
   frequencyMode: boolean
+  delayedFeedback?: boolean
   firstAttempt: { answer: string; passed: boolean } | null
 }
-export type FrequencyRetryAction = DictationAction | { type: 'restore'; state: FrequencyRetryState } | { type: 'retry' } | { type: 'start'; queue: string[]; frequencyMode: boolean }
+export type FrequencyRetryAction = DictationAction | { type: 'restore'; state: FrequencyRetryState } | { type: 'retry' }
+  | { type: 'start'; queue: string[]; frequencyMode: boolean; delayedFeedback?: boolean }
+  | { type: 'record-delayed'; result: DictationResult }
 export const emptyFrequencyRetry: FrequencyRetryState = { ...emptyDictation, frequencyMode: false, firstAttempt: null }
 export function frequencyRetryReducer(state: FrequencyRetryState, action: FrequencyRetryAction): FrequencyRetryState {
   if (action.type === 'restore') return action.state
   if (action.type === 'start') return { ...emptyFrequencyRetry, queue: action.queue,
-    frequencyMode: 'frequencyMode' in action ? action.frequencyMode : state.frequencyMode }
+    frequencyMode: 'frequencyMode' in action ? action.frequencyMode : state.frequencyMode,
+    delayedFeedback: 'delayedFeedback' in action && action.delayedFeedback === true }
   if (state.finished) return state
+  if (action.type === 'record-delayed') {
+    if (!state.delayedFeedback || action.result.id !== state.queue[state.results.length]) return state
+    const results = [...state.results, action.result]
+    return { ...state, results, draft: '', finished: results.length === state.queue.length }
+  }
+  if (state.delayedFeedback && action.type !== 'input' && action.type !== 'finish') return state
   if (!state.frequencyMode) return action.type === 'retry' ? state : dictationReducer(state, action) as FrequencyRetryState
   if (action.type === 'retry') return state.verdict === false ? { ...state, draft: '', verdict: null } : state
   if (action.type === 'check') {

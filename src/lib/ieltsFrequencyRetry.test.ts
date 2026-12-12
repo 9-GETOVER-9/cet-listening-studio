@@ -3,6 +3,20 @@ import { summarizeResults } from './ieltsDictation'
 import * as retry from './ieltsFrequencyRetry'
 
 describe('frequency retry session', () => {
+  it('records exactly one delayed answer per turn without opening a verdict or changing immediate rounds', () => {
+    let state = retry.frequencyRetryReducer(retry.emptyFrequencyRetry, { type: 'start', queue: ['a', 'b'], frequencyMode: true, delayedFeedback: true })
+    const first = { id: 'a', answer: 'wrong', passed: false }
+    const second = { id: 'b', answer: '', passed: false }
+    expect(retry.frequencyRetryReducer(state, { type: 'check', answer: 'wrong', correct: false })).toBe(state)
+    state = retry.frequencyRetryReducer(state, { type: 'record-delayed', result: first })
+    expect(state).toMatchObject({ results: [first], verdict: null, finished: false })
+    expect(retry.frequencyRetryReducer(state, { type: 'record-delayed', result: first })).toBe(state)
+    state = retry.frequencyRetryReducer(state, { type: 'record-delayed', result: second })
+    expect(state).toMatchObject({ results: [first, second], verdict: null, finished: true })
+    state = retry.frequencyRetryReducer(state, { type: 'start', queue: ['b'], frequencyMode: true })
+    expect(retry.frequencyRetryReducer(state, { type: 'record-delayed', result: second })).toBe(state)
+  })
+
   it('keeps the first wrong answer and accuracy through repeated retries', () => {
     let state = retry.frequencyRetryReducer(retry.emptyFrequencyRetry, { type: 'start', queue: ['a', 'b'], frequencyMode: true })
     state = retry.frequencyRetryReducer(state, { type: 'check', answer: 'abilty', correct: false })

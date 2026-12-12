@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Check, Headphones, RotateCcw, Volume2, X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Check, ClipboardList, Headphones, Pencil, RotateCcw, Volume2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { QuietPageHeader } from '@/components/QuietPageHeader'
 import { StudioDiscussionLink } from '@/components/StudioLinks'
 import { IELTSWalkman } from '@/components/IELTSWalkman'
 import { IELTSHistory } from '@/components/IELTSHistory'
@@ -17,7 +16,7 @@ import { FrequencyTestImport } from '@/components/FrequencyTestImport'
 import { projectImportedProgress } from '@/lib/frequencyImport'
 import { AudioTimeTracker, getListeningOwner } from '@/lib/audioTimeTracker'
 import { createIELTSHistorySession, saveIELTSHistory, type IELTSHistorySession } from '@/lib/ieltsHistory'
-import { checkSpelling, summarizeResults, type IELTSCard, type IELTSCorpus, type IELTSBook } from '@/lib/ieltsDictation'
+import { checkSpelling, summarizeResults, type IELTSCard, type IELTSCorpus } from '@/lib/ieltsDictation'
 import { emptyFrequencyRetry, frequencyRetryReducer, parseFrequencyShortcut } from '@/lib/ieltsFrequencyRetry'
 import { FREQUENCY_REASON_LABELS, saveFrequencyOutcome, summarizeFrequencyChapters, type FrequencyReason } from '@/lib/ieltsFrequencyProgress'
 import { resolveFrequencyAnnotation, saveFrequencyAnnotation } from '@/lib/ieltsAnnotations'
@@ -35,6 +34,10 @@ const REVIEW_RATINGS: Array<{ rating: Rating; label: string }> = [
   { rating: Rating.Good, label: '良好' }, { rating: Rating.Easy, label: '简单' },
 ]
 const panel = 'quiet-surface p-5 md:p-8'
+const setupPanel = 'quiet-surface min-w-0 space-y-4 p-4 sm:p-5'
+const setupButton = 'h-auto min-h-11 whitespace-normal'
+const selectField = 'mt-1 min-h-11 w-full rounded-lg border border-[var(--app-line)] bg-[var(--app-surface)] px-3'
+const sectionOrder = new Intl.Collator('zh-CN', { numeric: true })
 function formatIELTSInterval(due: Date) {
   const minutes = Math.max(1, Math.ceil((due.getTime() - Date.now()) / 60_000))
   if (minutes < 60) return `${minutes} 分钟`
@@ -62,13 +65,15 @@ export default function IELTSDictation() {
 const BOOK_TITLES = { wanglu: '王陆雅思语料库', frequency: '雅思高频语料库' }
 function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSession|null}) {
   const [sourceParams] = useSearchParams()
-  const initialBook = sourceParams.get('source') === 'frequency' ? 'frequency' : 'wanglu'
+  const { book, mode: entryMode } = resolveIELTSEntry(sourceParams)
   const authLoading = false
   const [roundCards,setRoundCards] = useState(new Map<string,IELTSCard>(restored?.cards.map(card => [card.id, card])))
   const localFrequency = useIELTSFrequencyProgress(owner)
   const [questionReason, setQuestionReason] = useState<FrequencyReason | undefined>(undefined)
   const [questionSaving, setQuestionSaving] = useState(false)
   const [questionSaveError, setQuestionSaveError] = useState('')
+  const [sessionSaveFailed, setSessionSaveFailed] = useState(false)
+  const [sessionSaveAttempt, setSessionSaveAttempt] = useState(0)
   const [reviewProgress, setReviewProgress] = useState<IELTSReviewProgress[]>([])
   const [reviewLoadedModule, setReviewLoadedModule] = useState('')
   const [reviewQueueMode, setReviewQueueMode] = useState<'all' | 'due' | 'new'>('all')
@@ -82,12 +87,12 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
   const [corpus, setCorpus] = useState<IELTSCorpus | null>(null)
   const [chineseIndex,setChineseIndex] = useState<IELTSCard[]>([])
   const [indexError,setIndexError]=useState('')
-  const [book, setBook] = useState<Extract<IELTSBook, 'wanglu' | 'frequency'>>(initialBook)
   const accountImport = useAccountFrequencyImport(owner, book === 'frequency')
   const frequency = { ...localFrequency, progress: useMemo(() => projectImportedProgress(localFrequency.progress, accountImport.model?.rows ?? []), [localFrequency.progress, accountImport.model]) }
   const personalChinese = useMemo(() => new Map(accountImport.model?.cards.map(card => [card.id, card])), [accountImport.model])
-  const [mode, setMode] = useState<'dictation' | 'walkman' | 'notes'>(() => resolveIELTSEntry(sourceParams).mode)
-  const [reviewImported, setReviewImported] = useState(() => initialBook === 'frequency' && resolveIELTSEntry(sourceParams).mode === 'walkman')
+  const [mode, setMode] = useState<'dictation' | 'assessment' | 'walkman' | 'notes'>(() =>
+    (restored?.state.delayedFeedback || (!restored && sourceParams.get('mode') === 'assessment')) ? 'assessment' : entryMode)
+  const [reviewImported, setReviewImported] = useState(() => book === 'frequency' && entryMode === 'walkman')
   const annotations = useIELTSAnnotations(owner, book === 'frequency')
   const chapters = book === 'frequency' ? FREQUENCY_CHAPTERS : CHAPTERS
   const groupName = (value: number) => book === 'frequency' ? `Unit ${value}` : `第 ${value} 章`
@@ -97,9 +102,10 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
   const [chapter, setChapter] = useState(() => {
     if (restored) return restored.chapter
     const value = Number(sourceParams.get('chapter'))
-    return (initialBook === 'frequency' ? [1,2,3,4,5,6,7,8] : CHAPTERS).includes(value) ? value : initialBook === 'frequency' ? 1 : 3
+    return chapters.includes(value) ? value : book === 'frequency' ? 1 : 3
   })
   const [section, setSection] = useState(restored?.section ?? sourceParams.get('section') ?? 'all')
+  const scopeTouched = useRef(!!restored)
   const [limit, setLimit] = useState(restored?.limit ?? (['10','20','50','all'].includes(sourceParams.get('limit') || '') ? sourceParams.get('limit')! : '20'))
   const [state, dispatch] = useReducer(frequencyRetryReducer, restored?.state ?? emptyFrequencyRetry)
   const [audioError, setAudioError] = useState('')
@@ -112,10 +118,13 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
   const reviewModule: IELTSReviewModule = book === 'frequency' ? 'frequency' : 'wanglu'
   useEffect(() => {
     if (!state.queue.length) return
+    let cancelled = false
     void saveDictationSession({ owner, book, chapter, section, limit, rate, state, cards: [...roundCards.values()], history: sessionRef.current, updatedAt: Date.now() })
-      .catch(() => setQuestionSaveError('听写续练位置保存失败，请保持页面打开后重试。'))
+      .then(() => { if (!cancelled) setSessionSaveFailed(false) })
+      .catch(() => { if (!cancelled) setSessionSaveFailed(true) })
     void saveLearningResume(owner, `/ielts/listening?source=${book}&chapter=${chapter}&section=${encodeURIComponent(section)}`)
-  }, [owner, book, chapter, section, limit, rate, state, roundCards])
+    return () => { cancelled = true }
+  }, [owner, book, chapter, section, limit, rate, state, roundCards, sessionSaveAttempt])
 
   useEffect(()=>{
     const controller=new AbortController()
@@ -158,7 +167,11 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
   const byId = useMemo(() => state.queue.length ? roundCards : new Map(corpus?.cards.map(card => [card.id, card])), [corpus,state.queue,roundCards])
   const chineseById = useMemo(()=>new Map(chineseIndex.map(card=>[card.id,card])),[chineseIndex])
   const chapterCards = useMemo(() => corpus?.cards.filter(card => card.chapter === chapter) ?? [], [corpus, chapter])
-  const sections = useMemo(() => [...new Set(chapterCards.map(card => card.section))], [chapterCards])
+  const sectionCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const card of chapterCards) counts.set(card.section, (counts.get(card.section) ?? 0) + 1)
+    return [...counts].sort(([a], [b]) => sectionOrder.compare(a, b))
+  }, [chapterCards])
   const available = useMemo(()=>chapterCards.filter(card => section === 'all' || card.section === section),[chapterCards,section])
   const frequencyReady = !frequency.loading && !frequency.error && !annotations.loading && !annotations.error && !accountImport.loading && !accountImport.error
   useEffect(() => {
@@ -172,8 +185,8 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
       setReviewProgress(rows)
       if (saved && typeof saved === 'object') {
         const state = saved as Record<string, unknown>
-        if (!sourceParams.has('chapter') && typeof state.chapter === 'number' && chapters.includes(state.chapter)) setChapter(state.chapter)
-        if (!sourceParams.has('section') && typeof state.section === 'string') setSection(state.section)
+        if (!scopeTouched.current && !sourceParams.has('chapter') && typeof state.chapter === 'number' && chapters.includes(state.chapter)) setChapter(state.chapter)
+        if (!scopeTouched.current && !sourceParams.has('section') && typeof state.section === 'string') setSection(state.section)
         if (state.mode === 'all' || state.mode === 'due' || state.mode === 'new') setReviewQueueMode(state.mode)
       }
       setReviewLoadedModule(reviewModule)
@@ -209,11 +222,15 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
     ? currentAnnotation?.reason ?? null : questionReason
   const summary = summarizeResults(state.results)
   const active = state.queue.length > 0 && !state.finished
+  const delayedFeedback = state.delayedFeedback === true
+  const hasSetup = !active && !state.finished
   const mistakes = state.results.filter(result => !result.passed)
+  const visibleResults = delayedFeedback ? state.results : mistakes
+  const lastQuestion = state.results.length + 1 === state.queue.length
   const displayedSaveStatus = state.finished && !state.results.length
     ? 'empty'
     : state.finished && saveStatus === 'idle' ? 'saving' : saveStatus
-  const frequencyHistoryPending = book === 'frequency' && state.finished && (displayedSaveStatus === 'saving' || displayedSaveStatus === 'failed')
+  const historyPending = (book === 'frequency' || delayedFeedback) && state.finished && (displayedSaveStatus === 'saving' || displayedSaveStatus === 'failed')
 
   useEffect(() => { if (audioRef.current) audioRef.current.playbackRate = rate }, [rate])
   useEffect(() => {
@@ -258,16 +275,38 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
     void audio.play().catch(failed)
   }
 
-  function start(cards: IELTSCard[], practice = false) {
-    if (!cards.length || !corpus || authLoading || questionSavingRef.current || reviewLoadedModule !== reviewModule || (book === 'frequency' && !frequencyReady)) return
+  function start(cards: IELTSCard[], practice = false, assessment = false) {
+    if (!cards.length || !corpus || authLoading || questionSavingRef.current ||
+        (!assessment && (reviewLoadedModule !== reviewModule || (book === 'frequency' && !frequencyReady)))) return
     setQuestionReason(undefined)
     setQuestionSaveError('')
+    setSessionSaveFailed(false)
+    scopeTouched.current = true
     confirmedFrequencyIdsRef.current.clear()
     setRoundCards(new Map(cards.map(card=>[card.id,card])))
-    sessionRef.current = createIELTSHistorySession({ owner, book, chapter, groupLabel:groupName(chapter), section, corpusVersion: corpus.version, total: cards.length, practice })
+    sessionRef.current = createIELTSHistorySession({ owner, book, chapter, groupLabel:groupName(chapter), section, corpusVersion: corpus.version, total: cards.length, practice, delayedFeedback: assessment })
     setSaveStatus('idle')
-    dispatch({ type: 'start', queue: cards.map(card => card.id), frequencyMode: book === 'frequency' })
+    dispatch({ type: 'start', queue: cards.map(card => card.id), frequencyMode: book === 'frequency', delayedFeedback: assessment })
     play(cards[0])
+  }
+
+  function startAssessment() {
+    const cards = [...available]
+    for (let i = cards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const selected = cards[j]
+      cards[j] = cards[i]
+      cards[i] = selected
+    }
+    start(cards.slice(0, limit === 'all' ? cards.length : Number(limit)), false, true)
+  }
+
+  function recordAssessmentAnswer(answer: string) {
+    if (!current || audioError || answerComposingRef.current) return
+    dispatch({ type: 'record-delayed', result: { id: current.id, answer, passed: checkSpelling(answer, current.answers) } })
+    const next = byId.get(state.queue[state.results.length + 1])
+    if (next) play(next)
+    else stopAudio()
   }
 
   async function confirm(rating: Rating) {
@@ -320,7 +359,7 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
   // Capture Enter before native form/button activation so one press has one action.
   // The answer form remains the sole entry point for checking an input answer.
   useEffect(() => {
-    if (book !== 'frequency' || !active || !current) return
+    if (book !== 'frequency' || !active || !current || delayedFeedback) return
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null
       const button = target?.closest('button')
@@ -356,23 +395,74 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
     if (active && state.verdict === null) inputRef.current?.focus()
   }, [active, state.results.length, state.verdict])
 
+  function practicePath(queue: 'all' | 'due' | 'mistakes') {
+    return `/word-practice?${new URLSearchParams({ source: book, chapter: String(chapter), section, queue, mode: 'dictation', limit })}`
+  }
+
+  function bookPath(value: typeof book) {
+    const params = new URLSearchParams({ source: value, limit })
+    if (mode === 'walkman' || mode === 'assessment') params.set('mode', mode)
+    return `/ielts/listening?${params}`
+  }
+
+  function chooseScope(chapter: number, section: string) {
+    scopeTouched.current = true
+    setChapter(chapter)
+    setSection(section)
+    setReviewImported(false)
+  }
+
+  function leaveResults(nextMode = mode) {
+    stopAudio()
+    setMode(nextMode)
+    sessionRef.current = null
+    setRoundCards(new Map())
+    dispatch({ type: 'start', queue: [] })
+  }
+
+  const speedField = <label className="block text-sm font-medium">播放速度
+    <select className={selectField} value={rate} disabled={questionSaving} onChange={event => setRate(Number(event.target.value))}>
+      {[0.5, 0.75, 1, 1.25, 1.5].map(value => <option key={value} value={value}>{value} 倍{value === 1 ? ' · 原速' : ''}</option>)}
+    </select>
+  </label>
+  const assessmentCount = limit === 'all' ? available.length : Math.min(available.length, Number(limit))
+  const startAction = mode === 'assessment'
+    ? <Button className={setupButton} disabled={!assessmentCount} onClick={startAssessment}>开始集中检测 · {assessmentCount} 题</Button>
+    : mode === 'dictation' && (available.length
+      ? <Button asChild className={setupButton}><Link to={practicePath('all')}>进入即时纠错</Link></Button>
+      : <Button className={setupButton} disabled>进入即时纠错</Button>)
+
   return (
-    <div data-practice={active ? '' : undefined} className="quiet-page space-y-5">
-      {!active && <QuietPageHeader eyebrow="IELTS · Listen & Learn" title="雅思语料库。"
-        description="听发音，写出单词；也可以按章、按单元开启中英双语随身听。" />}
-      {!active && <StudioDiscussionLink lesson="/ielts/listening" />}
-      {!active && <div className="flex flex-wrap gap-2" aria-label="选择语料库">
-        {(['wanglu', 'frequency'] as const).map(value => <Button key={value} variant={book === value ? 'default' : 'outline'} aria-pressed={book === value} disabled={frequencyHistoryPending}
-          onClick={() => { if (value === book) return; stopAudio(); setRoundCards(new Map()); setCorpus(null); setLoadError(''); setBook(value); if (value === 'wanglu' && mode === 'notes') setMode('dictation'); setChapter(value === 'wanglu' ? 3 : 1); setSection('all'); dispatch({ type: 'start', queue: [] }) }}>
-          {BOOK_TITLES[value]}
-        </Button>)}
-      </div>}
-      {corpus && <p role="status" className="text-sm text-[var(--app-muted)]">账号进度：已学 {reviewSummary.learned} / {corpus.cards.length} 词 · 到期 {reviewSummary.due} 词 · 新词 {reviewSummary.fresh} 词{reviewLoadedModule === reviewModule ? '' : ' · 正在同步进度'}</p>}
-      <label className="flex items-center gap-3 text-sm">播放速度
-        <select aria-label="播放速度" value={rate} disabled={questionSaving} onChange={event => setRate(Number(event.target.value))} className="border border-[var(--app-line)] bg-[var(--app-surface)] p-2">
-          {[0.5, 0.75, 1, 1.25, 1.5].map(value => <option key={value} value={value}>{value} 倍{value === 1 ? ' · 原速' : ''}</option>)}
-        </select>
-      </label>
+    <div data-practice={active ? '' : undefined} className={`quiet-page space-y-5 ${hasSetup && startAction ? 'max-md:pb-24' : ''}`}>
+      {hasSetup && <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Link to="/ielts" className="inline-flex min-h-11 items-center text-sm text-[var(--app-accent)] underline-offset-4 hover:underline">返回雅思专区</Link>
+          <h1 className="quiet-display text-3xl sm:text-4xl">雅思听力语料库</h1>
+          <p className="mt-2 text-sm text-[var(--app-muted)]">先选练习方式，再选章节和小节。</p>
+        </div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="选择语料库">
+          {(['wanglu', 'frequency'] as const).map(value => <Button asChild key={value} className={setupButton} variant={book === value ? 'default' : 'outline'}>
+            <Link reloadDocument to={bookPath(value)} aria-current={book === value ? 'page' : undefined}
+              onClick={book === value ? event => event.preventDefault() : undefined}>{BOOK_TITLES[value]}</Link>
+          </Button>)}
+        </div>
+      </header>}
+      {hasSetup && <section aria-labelledby="ielts-mode-title" className="space-y-2">
+        <h2 id="ielts-mode-title" className="font-semibold">选择练习方式</h2>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-[1.35fr_1.1fr_.8fr]">
+          {([
+            { value: 'dictation', title: '即时纠错', description: '逐词核对，答错后隐藏答案再拼。', icon: Pencil },
+            { value: 'assessment', title: '集中检测', description: '乱序听写，交卷后统一查看答案。', icon: ClipboardList },
+            { value: 'walkman', title: book === 'frequency' ? '随身听与到期复习' : '随身听', description: book === 'frequency' ? '播放高频词或复习到期词。' : '按小节连续播放中英双语。', icon: Headphones },
+          ] as const).map(({ value, title, description, icon: Icon }) => <button key={value} type="button" aria-pressed={mode === value}
+            onClick={() => { stopAudio(); setMode(value); if (value === 'walkman') setReviewImported(book === 'frequency') }}
+            className={`min-w-0 rounded-xl border p-3 text-left md:p-4 ${value === 'walkman' ? 'col-span-2 md:col-span-1' : ''} ${mode === value ? 'border-[#245e53] bg-[#245e53] text-white' : 'border-[var(--app-line)] bg-[var(--app-surface)] hover:border-[#245e53]'}`}>
+            <span className="flex items-center gap-2 font-semibold"><Icon aria-hidden="true" className="size-4 shrink-0" />{title}</span>
+            <span className={`mt-1 block text-sm leading-5 ${mode === value ? 'text-[#edf7f4]' : 'text-[var(--app-muted)]'}`}>{description}</span>
+          </button>)}
+        </div>
+      </section>}
+      {!hasSetup && <div className="max-w-40">{speedField}</div>}
       {book === 'frequency' && frequency.loading && <p role="status">正在读取高频测试进度…</p>}
       {book === 'frequency' && frequency.error && <div role="alert">{frequency.error}<Button variant="outline" className="ml-3" onClick={frequency.retry}>重试读取进度</Button></div>}
       {book === 'frequency' && accountImport.loading && <p role="status">正在核对账号的个人测试记录…</p>}
@@ -382,81 +472,110 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
       {loadError ? <div className={panel} role="alert">{loadError}<Button className="ml-3" onClick={() => setReload(reload + 1)}>重新加载</Button></div>
         : !corpus ? <div className={panel} role="status">正在加载听写语料…</div> : null}
 
-      {book === 'frequency' && mode === 'dictation' && corpus && !active && !state.finished && <section className={panel} aria-label="我的测试记录">
-        <h2 className="text-xl font-semibold">我的测试记录</h2>
+      {corpus && hasSetup && <>
+        <div className="grid min-w-0 items-start gap-3 md:grid-cols-[minmax(0,1.9fr)_minmax(15rem,1fr)]">
+          <section className={setupPanel} aria-labelledby="ielts-scope-title">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 id="ielts-scope-title" className="text-xl font-semibold">{groupName(chapter)}</h2>
+                <p className="mt-1 text-sm text-[var(--app-muted)]">共 {sectionCounts.length} 节 · {chapterCards.length} 词</p>
+              </div>
+              {!reviewingAll && <Button className={setupButton} variant={section === 'all' ? 'secondary' : 'outline'} aria-pressed={section === 'all'} onClick={() => chooseScope(chapter, 'all')}>全部小节</Button>}
+            </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="选择章节">
+              {book === 'frequency' && mode === 'walkman' && <Button className={setupButton} variant={reviewingAll ? 'default' : 'outline'} aria-pressed={reviewingAll}
+                onClick={() => setReviewImported(true)}>{accountImport.model ? '我的导入 · 全部单元' : '全部单元'}</Button>}
+              {chapters.map(ch => <Button className={setupButton} key={ch} variant={chapter === ch && !reviewingAll ? 'secondary' : 'outline'} aria-pressed={chapter === ch && !reviewingAll}
+                onClick={() => chooseScope(ch, 'all')}>{groupName(ch)}{book === 'frequency' && <span className="text-xs tabular-nums">{frequencyReady ? chapterProgress.get(ch)?.mastered ?? 0 : '…'}/{chapterProgress.get(ch)?.total ?? 0}</span>}</Button>)}
+            </div>
+            {!reviewingAll && <div role="group" aria-label="选择小节" className="grid grid-cols-2 gap-2 min-[390px]:grid-cols-3">
+              {sectionCounts.map(([value, count]) => <button key={value} type="button" aria-pressed={section === value}
+                className={`grid min-h-14 min-w-0 gap-1 rounded-lg border px-2.5 py-2 text-left text-sm [overflow-wrap:anywhere] ${section === value ? 'border-[#245e53] bg-[#e3f0e9]' : 'border-[var(--app-line)] bg-[var(--app-surface)] hover:border-[#245e53]'}`}
+                onClick={() => chooseScope(chapter, value)}><span className="font-semibold">{book === 'wanglu' && value.includes('.') ? `第 ${value.split('.').at(-1)} 节` : value}</span><span className="text-xs text-[var(--app-muted)]">{count} 词</span></button>)}
+            </div>}
+          </section>
+          <section id="ielts-round-settings" className={`${setupPanel} scroll-mt-4`} aria-labelledby="ielts-settings-title">
+            <div><h2 id="ielts-settings-title" className="text-xl font-semibold">本轮设置</h2>
+              <p className="mt-1 text-sm text-[var(--app-muted)]">{reviewingAll ? '全部单元' : `${groupName(chapter)} · ${section === 'all' ? '全部小节' : section} · ${available.length} 词`}</p></div>
+            {mode === 'assessment' && <p className="text-sm text-[var(--app-muted)]">从所选范围乱序出题，检测结果单独记入成绩日志。</p>}
+            {(mode === 'dictation' || mode === 'assessment') && <label className="block text-sm font-medium">本轮题量
+              <select className={selectField} value={limit} onChange={event => setLimit(event.target.value)}>
+                <option value="10">10 题</option><option value="20">20 题</option><option value="50">50 题</option><option value="all">全部</option>
+              </select>
+            </label>}
+            {mode !== 'dictation' && speedField}
+            {startAction && <div className="hidden md:grid">{startAction}</div>}
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" className={setupButton}><Link to={practicePath('mistakes')}>错词本</Link></Button>
+              <Button asChild variant="outline" className={setupButton}><Link to={practicePath('due')}>到期复习</Link></Button>
+              {book === 'frequency' && <Button variant={mode === 'notes' ? 'secondary' : 'ghost'} className={setupButton} aria-pressed={mode === 'notes'} onClick={() => { stopAudio(); setMode('notes') }}>词条笔记</Button>}
+            </div>
+            {mode === 'dictation' && <details className="border-t border-[var(--app-line)] pt-2">
+              <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">逐题听写与队列</summary>
+              {speedField}
+              <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="间隔复习队列">
+                {([['all', `到期优先 + 新词 · ${dueAvailable.length + newAvailable.length}`], ['due', `只复习到期 · ${dueAvailable.length}`], ['new', `只学新词 · ${newAvailable.length}`]] as const).map(([value, label]) => <Button key={value} className={setupButton} variant={reviewQueueMode === value ? 'secondary' : 'outline'} aria-pressed={reviewQueueMode === value} disabled={reviewLoadedModule !== reviewModule || (book === 'frequency' && !frequencyReady)} onClick={() => setReviewQueueMode(value)}>{label}</Button>)}
+              </div>
+              {reviewLoadedModule !== reviewModule && <p role="status" className="mt-2 text-xs text-[var(--app-muted)]">正在读取账号进度…</p>}
+              <Button className={`mt-3 ${setupButton}`} variant="outline" disabled={!testCards.length || reviewLoadedModule !== reviewModule || (book === 'frequency' && !frequencyReady)} onClick={() => start(limit === 'all' ? testCards : testCards.slice(0, Number(limit)))}>开始逐题听写</Button>
+              {book === 'frequency' && <Button className={`mt-2 ${setupButton}`} variant="ghost" disabled={!available.length || !frequencyReady || reviewLoadedModule !== reviewModule} onClick={() => start(limit === 'all' ? available : available.slice(0, Number(limit)))}>重新测验所选内容</Button>}
+            </details>}
+          </section>
+        </div>
+        {startAction && <div className="fixed inset-x-2 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-40 flex items-center justify-between gap-2 rounded-xl border border-[var(--app-line)] bg-[var(--app-surface)] p-2 shadow-sm md:hidden">
+          <a href="#ielts-round-settings" className="inline-flex min-h-11 min-w-0 items-center px-1 text-sm font-medium text-[var(--app-accent)] underline">本轮设置</a>{startAction}
+        </div>}
+        {mode === 'notes' && book === 'frequency' && frequencyReady && <IELTSNotesLibrary key={`${owner}:${chapter}:${section}`} owner={owner} cards={available}
+          seeds={annotations.seeds} local={annotations.local} progress={frequency.progress} />}
+        {mode === 'walkman' && (book === 'frequency' ? frequencyReady && (reviewingImport && accountImport.model ? <IELTSFrequencyReview key={`${owner}:import`} owner={owner} cards={accountImport.model.cards} progress={frequency.progress} reviewRows={reviewProgress} chineseById={personalChinese} rate={rate}
+            indexError="" onReload={accountImport.retry} onStart={cards => start(cards, true)} showFocusLink={false} seeds={annotations.seeds} local={annotations.local} /> : <IELTSFrequencyReview key={`${owner}:${reviewingAll ? 'all' : `${chapter}:${section}`}`} owner={owner} cards={reviewingAll ? corpus.cards : available} progress={frequency.progress} reviewRows={reviewProgress}
+            seeds={annotations.seeds} local={annotations.local} chapter={reviewingAll ? undefined : chapter} section={reviewingAll ? 'all' : section} showFocusLink={!reviewingAll}
+            chineseById={chineseById} rate={rate} indexError={indexError} onReload={() => setReload(value => value + 1)} onStart={cards => start(cards, true)} />)
+          : <IELTSWalkman corpus={corpus} chapter={chapter} section={section} title={bookTitle} rate={rate} book={book} />)}
+        <div className="flex flex-wrap items-center gap-2">
+          {book !== 'frequency' || reviewLoadedModule === reviewModule ? <p role="status" className="text-sm text-[var(--app-muted)]">{BOOK_TITLES[book]} · 已学 {reviewSummary.learned} / {corpus.cards.length} 词 · 到期 {reviewSummary.due} 词 · 新词 {reviewSummary.fresh} 词</p> : <p role="status" className="text-sm text-[var(--app-muted)]">正在同步学习进度…</p>}
+          <StudioDiscussionLink lesson="/ielts/listening" />
+        </div>
+      </>}
+
+      {book === 'frequency' && mode === 'dictation' && corpus && !active && !state.finished && <details className={panel}>
+        <summary className="min-h-11 cursor-pointer font-semibold">我的测试记录与导入</summary>
         {accountImport.model && frequencyReady ? <>
           <p className="mt-3 text-sm">已导入 {accountImport.model.seed.total} 个词 · 原正确词按“良好”建立排程 · 原错词按“重来”进入复习</p>
           <p className="mt-2 text-sm text-[var(--app-muted)]">重复词只保留一次；手机和电脑登录同一账号后可同步评分与续学位置。</p>
           <Button className="mt-4" variant="outline" disabled={!reviewLoadedModule || !importedDueCards.length} onClick={() => start(importedDueCards, true)}>复习导入到期词 · {importedDueCards.length} 词</Button>
         </> : !accountImport.loading && !accountImport.error && <p className="mt-3 text-sm text-[var(--app-muted)]">可导入已有测试结果，已掌握的词会自动跳过。</p>}
         <FrequencyTestImport owner={owner} cards={corpus.cards} onImported={() => { accountImport.retry(); frequency.retry() }} />
-      </section>}
+      </details>}
 
-      {corpus && !active && !state.finished && <section className={panel} aria-label="选择学习内容">
-        <h2 className="mb-4 text-xl font-semibold">{bookTitle}</h2>
-        <div className="mb-5 flex flex-wrap gap-2">
-          <Button variant={mode === 'dictation' ? 'default' : 'outline'} aria-pressed={mode === 'dictation'} onClick={() => { stopAudio(); setMode('dictation') }}>听写测试</Button>
-          <Button variant={mode === 'walkman' ? 'default' : 'outline'} aria-pressed={mode === 'walkman'} onClick={() => { stopAudio(); setMode('walkman'); setReviewImported(book === 'frequency') }}>{book === 'frequency' ? '到期词复习' : '随身听'}</Button>
-          {book === 'frequency' && <Button variant={mode === 'notes' ? 'default' : 'outline'} aria-pressed={mode === 'notes'} onClick={() => { stopAudio(); setMode('notes') }}>词条笔记</Button>}
-        </div>
-        <div className="mb-6 flex flex-wrap gap-2">
-          {book === 'frequency' && mode === 'walkman' && <Button variant={reviewingAll ? 'default' : 'outline'} aria-pressed={reviewingAll}
-            onClick={() => setReviewImported(true)}>{accountImport.model ? '我的导入 · 全部单元' : '全部单元'}</Button>}
-          {chapters.map(ch => <Button key={ch} variant={chapter === ch && !reviewingAll ? 'default' : 'outline'} aria-pressed={chapter === ch && !reviewingAll}
-            onClick={() => { setChapter(ch); setSection('all'); setReviewImported(false) }}>{groupName(ch)} <span className="ml-1 text-xs opacity-70">{book === 'frequency'
-              ? `${frequencyReady ? chapterProgress.get(ch)?.mastered ?? 0 : '…'}/${chapterProgress.get(ch)?.total ?? 0} 已掌握`
-              : `${corpus.cards.filter(card => card.chapter === ch).length} 题`}</span></Button>)}
-        </div>
-        {!reviewingAll && <div className="grid gap-5 sm:grid-cols-2">
-          <label className="text-sm">选择小节
-            <select className="mt-2 block w-full border border-[var(--app-line)] bg-[var(--app-surface)] p-3" value={section} onChange={event => setSection(event.target.value)}>
-              <option value="all">全部（{chapterCards.length} 题）</option>
-              {sections.map(value => <option key={value} value={value}>{value}（{chapterCards.filter(card => card.section === value).length} 题）</option>)}
-            </select>
-          </label>
-          {mode === 'dictation' && <label className="text-sm">本轮题量
-            <select className="mt-2 block w-full border border-[var(--app-line)] bg-[var(--app-surface)] p-3" value={limit} onChange={event => setLimit(event.target.value)}>
-              <option value="10">10 题 · 快速测试</option><option value="20">20 题</option><option value="50">50 题</option><option value="all">全部</option>
-            </select>
-          </label>}
-        </div>}
-        {mode === 'dictation' && <div className="mt-5 space-y-2" aria-label="间隔复习队列">
-          <p role="status" className="text-sm">本范围：已学 {available.length - newAvailable.length} / {available.length} 词 · 到期 {dueAvailable.length} 词 · 新词 {newAvailable.length} 词</p>
-          <div className="flex flex-wrap gap-2">{([['all', `到期优先 + 新词 · ${dueAvailable.length + newAvailable.length}`], ['due', `只复习到期 · ${dueAvailable.length}`], ['new', `只学新词 · ${newAvailable.length}`]] as const).map(([value, label]) => <Button key={value} variant={reviewQueueMode === value ? 'default' : 'outline'} aria-pressed={reviewQueueMode === value} disabled={reviewLoadedModule !== reviewModule || (book === 'frequency' && !frequencyReady)} onClick={() => setReviewQueueMode(value)}>{label}</Button>)}</div>
-          {reviewLoadedModule !== reviewModule && <p className="text-xs text-[var(--app-muted)]">正在读取账号进度并初始化旧词排程…</p>}
-        </div>}
-        {mode === 'dictation' ? <><p className="my-5 text-sm leading-6 text-[var(--app-muted)]">{book === 'frequency' ? '优先测待复习错词，再测未测词，已掌握的词自动跳过。答错后反复重拼同一个词，首次判定计入准确率；以后新一轮首次答对才移出错词。' : '按原牌组顺序出题，提交后显示答案。'}忽略大小写、多余空格和末尾标点；拼写和词形需要正确。</p>
-        <div className="flex flex-wrap gap-3"><Button size="lg" disabled={!testCards.length || authLoading || (book === 'frequency' && !frequencyReady)} onClick={() => start(limit === 'all' ? testCards : testCards.slice(0, Number(limit)))}>
-          <Headphones className="mr-2 h-4 w-4" />开始听写 · {limit === 'all' ? testCards.length : Math.min(testCards.length, Number(limit))} 题
-        </Button>
-        <Button asChild size="lg" variant="outline"><a href={`/word-practice?${new URLSearchParams({ source: book, chapter: String(chapter), section, queue: 'all', mode: 'dictation', limit })}`}>进入专注单词练习</a></Button>
-        {book === 'frequency' && <Button size="lg" variant="outline" disabled={!available.length || !frequencyReady} onClick={() => start(limit === 'all' ? available : available.slice(0, Number(limit)))}>重新测验所选内容</Button>}</div>
-        {book === 'frequency' && frequencyReady && !testCards.length && <p role="status" className="mt-4 text-sm">当前队列没有到期词或新词。已掌握词会在下次到期时自动出现。</p>}
-        </> : mode === 'notes' && book === 'frequency' ? frequencyReady && <IELTSNotesLibrary key={`${owner}:${chapter}:${section}`} owner={owner} cards={available}
-          seeds={annotations.seeds} local={annotations.local} progress={frequency.progress} />
-          : book === 'frequency' ? frequencyReady && (reviewingImport && accountImport.model ? <IELTSFrequencyReview key={`${owner}:import`} owner={owner} cards={accountImport.model.cards} progress={frequency.progress} reviewRows={reviewProgress} chineseById={personalChinese} rate={rate}
-            indexError="" onReload={accountImport.retry} onStart={cards => start(cards, true)} showFocusLink={false} seeds={annotations.seeds} local={annotations.local} /> : <IELTSFrequencyReview key={`${owner}:${reviewingAll ? 'all' : `${chapter}:${section}`}`} owner={owner} cards={reviewingAll ? corpus.cards : available} progress={frequency.progress} reviewRows={reviewProgress}
-          seeds={annotations.seeds} local={annotations.local}
-          chapter={reviewingAll ? undefined : chapter} section={reviewingAll ? 'all' : section} showFocusLink={!reviewingAll}
-          chineseById={chineseById} rate={rate} indexError={indexError} onReload={() => setReload(value => value + 1)} onStart={cards => start(cards, true)} />)
-          : <IELTSWalkman corpus={corpus} chapter={chapter} section={section} title={bookTitle} rate={rate} book={book} />}
-      </section>}
 
       {active && current && <section className={panel} aria-label="听写题目">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--app-line)] pb-4 text-sm text-[var(--app-muted)]">
-          <span>{groupName(current.chapter)} · {current.section} · 第 {state.results.length + 1} / {state.queue.length} 题</span>
-          <Button variant="ghost" size="sm" disabled={questionSaving || !!questionSaveError} onClick={() => { if (questionSavingRef.current || questionSaveError) return; stopAudio(); dispatch({ type: 'finish' }) }}>结束本轮</Button>
+          <span>{delayedFeedback && '集中检测 · '}{groupName(current.chapter)} · {current.section} · 第 {state.results.length + 1} / {state.queue.length} 题</span>
+          <Button variant="ghost" size="sm" disabled={questionSaving || (!delayedFeedback && !!questionSaveError)} onClick={() => {
+            if (questionSavingRef.current || (!delayedFeedback && questionSaveError)) return
+            if (delayedFeedback && !window.confirm('还有 ' + (state.queue.length - state.results.length) + ' 题未提交。未提交的题目不计入成绩，确定提前交卷？')) return
+            stopAudio()
+            dispatch({ type: 'finish' })
+          }}>{delayedFeedback ? '提前交卷' : '结束本轮'}</Button>
         </div>
+        {sessionSaveFailed && <div role="alert" className="mt-3 flex flex-wrap items-center gap-2 text-sm text-red-700">
+          刷新后的续练位置暂未保存。<Button type="button" variant="outline" size="sm" onClick={() => setSessionSaveAttempt(attempt => attempt + 1)}>重试保存进度</Button>
+        </div>}
         <div className="my-5 text-center">
           <Button size="lg" variant="outline" disabled={questionSaving} onClick={() => play(current)}><Volume2 className="mr-2 h-5 w-5" />{playing ? '正在播放 · 点击重播' : '重播发音'}</Button>
           {audioError && <p role="alert" className="mt-3 text-sm text-red-600">{audioError}</p>}
           <p className="mt-4 text-sm text-[var(--app-muted)]">听到什么，就写下什么。</p>
-          {book === 'frequency' && <p className="mt-2 text-sm text-[var(--app-muted)]">Enter 检查答案 · 答错后 Enter 隐藏答案重拼 · 答对后 Enter 保存并进入下一词</p>}
+          {delayedFeedback ? <p className="mt-2 text-sm text-[var(--app-muted)]">交卷后统一查看答案和成绩。跳过的题按错误计。</p>
+            : book === 'frequency' && <p className="mt-2 text-sm text-[var(--app-muted)]">Enter 检查答案 · 答错后 Enter 隐藏答案重拼 · 答对后 Enter 保存并进入下一词</p>}
         </div>
         <form ref={formRef} onSubmit={event => {
           event.preventDefault()
-          if (state.verdict !== null || !state.draft.trim() || audioError || questionSavingRef.current
-            || (book === 'frequency' && answerComposingRef.current)) return
+          if (state.verdict !== null || !state.draft.trim() || audioError || questionSavingRef.current || answerComposingRef.current) return
+          if (delayedFeedback) {
+            recordAssessmentAnswer(state.draft)
+            return
+          }
           stopAudio()
           dispatch({ type: 'check', answer: state.draft, correct: checkSpelling(state.draft, current.answers) })
         }}>
@@ -467,13 +586,19 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
             autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
             placeholder="输入英文单词或词组" className="mt-2 w-full rounded-[var(--app-radius)] border border-[var(--app-line)] bg-[var(--app-surface)] p-4 text-xl transition-colors focus:border-[var(--app-accent)] disabled:opacity-75" />
           {state.verdict === null && <div className="mt-5 flex flex-wrap gap-3">
-            <Button data-frequency-enter type="submit" disabled={!state.draft.trim() || !!audioError}>检查答案</Button>
+            <Button data-frequency-enter type="submit" disabled={!state.draft.trim() || !!audioError}>
+              {delayedFeedback ? lastQuestion ? '交卷并查看答案' : '提交并下一题' : '检查答案'}
+            </Button>
             <Button type="button" variant="outline" disabled={!!audioError} onClick={() => {
+              if (delayedFeedback) {
+                recordAssessmentAnswer('')
+                return
+              }
               stopAudio(); dispatch({ type: 'check', answer: state.draft, correct: false })
-            }}>不会，查看答案</Button>
+            }}>{delayedFeedback ? lastQuestion ? '跳过并交卷' : '跳过这题' : '不会，查看答案'}</Button>
           </div>}
         </form>
-        {state.verdict !== null && <div className="mt-6 border-t border-[var(--app-line)] pt-6" aria-live="polite">
+        {!delayedFeedback && state.verdict !== null && <div className="mt-6 border-t border-[var(--app-line)] pt-6" aria-live="polite">
           <p className={`flex items-center gap-2 font-semibold ${state.verdict ? 'text-emerald-700' : 'text-red-600'}`}>
             {state.verdict ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}系统判定：{state.verdict ? '通过' : '不通过'}
           </p>
@@ -513,36 +638,42 @@ function IELTSStudy({owner,restored}:{owner:string;restored:SavedDictationSessio
             </div>
           </>}
         </div>}
-        <p className="mt-6 text-sm text-[var(--app-muted)]">已确认 {summary.answered} 题 · 通过 {summary.passed} 题 · 当前准确率 {summary.accuracy === null ? '—' : `${summary.accuracy}%`}</p>
+        <p className="mt-6 text-sm text-[var(--app-muted)]">{delayedFeedback ? `已提交 ${summary.answered} 题` : `已确认 ${summary.answered} 题 · 通过 ${summary.passed} 题 · 当前准确率 ${summary.accuracy === null ? '—' : `${summary.accuracy}%`}`}</p>
       </section>}
 
       {state.finished && <section className={panel} aria-label="听写结果">
-        <p className="quiet-kicker">本轮听写结果</p>
+        <p className="quiet-kicker">{delayedFeedback ? '集中检测结果' : '本轮听写结果'}</p>
         <h2 className="quiet-display mt-4 text-6xl">{summary.accuracy === null ? '—' : `${summary.accuracy}%`}</h2>
         <p className="mt-4 text-[var(--app-muted)]">通过 {summary.passed} 题 · 不通过 {summary.failed} 题 · 已确认 {summary.answered} / {state.queue.length} 题</p>
         <p className="mt-2 text-sm text-[var(--app-muted)]">准确率 = 通过题数 ÷ 已确认题数。未确认的题目不计入。</p>
         <p role="status" className="mt-2 text-sm text-[var(--app-muted)]">{displayedSaveStatus === 'saved' ? '成绩已保存到本机日志，刷新后仍可查看。' : displayedSaveStatus === 'empty' ? '本轮没有确认题目，不保存成绩。' : displayedSaveStatus === 'failed' ? '成绩保存失败，本轮结果仍可查看。' : '正在保存成绩…'}</p>
         {displayedSaveStatus === 'failed' && <Button className="mt-3" variant="outline" onClick={() => { setSaveStatus('idle'); setSaveAttempt(value => value + 1) }}>重试保存日志</Button>}
         <div className="my-6 flex flex-wrap gap-3">
-          <Button variant="outline" disabled={frequencyHistoryPending} onClick={() => { stopAudio(); setRoundCards(new Map()); dispatch({ type: 'start', queue: [] }) }}>选择新一轮</Button>
-          <Button disabled={!mistakes.length || authLoading || displayedSaveStatus === 'saving' || displayedSaveStatus === 'failed'} onClick={() => start(mistakes.map(result => byId.get(result.id)).filter((card): card is IELTSCard => !!card), true)}>
+          <Button variant="outline" disabled={historyPending} onClick={() => leaveResults()}>选择新一轮</Button>
+          <Button disabled={!mistakes.length || authLoading || displayedSaveStatus === 'saving' || displayedSaveStatus === 'failed' || reviewLoadedModule !== reviewModule || (book === 'frequency' && !frequencyReady)} onClick={() => {
+            setMode('dictation')
+            start(mistakes.map(result => byId.get(result.id)).filter((card): card is IELTSCard => !!card), true)
+          }}>
             <RotateCcw className="mr-2 h-4 w-4" />重练错题 · {mistakes.length} 题
           </Button>
-          {book === 'frequency' && <Button variant="outline" disabled={frequencyHistoryPending} onClick={() => { stopAudio(); setRoundCards(new Map()); setMode('walkman'); dispatch({ type: 'start', queue: [] }) }}>查看待复习错词</Button>}
+          {book === 'frequency' && <Button variant="outline" disabled={historyPending} onClick={() => leaveResults('walkman')}>查看待复习错词</Button>}
         </div>
-        {!!mistakes.length && <div className="space-y-3 border-t border-[var(--app-line)] pt-5">
-          <h3 className="font-semibold">本轮错题</h3>
-          {mistakes.map(result => {
+        {!!visibleResults.length && <div className="space-y-3 border-t border-[var(--app-line)] pt-5">
+          <h3 className="font-semibold">{delayedFeedback ? '参考答案' : '本轮错题'}</h3>
+          {visibleResults.map(result => {
             const card = byId.get(result.id)
             return card ? <div key={result.id} className="flex items-center justify-between gap-3 border-b border-[var(--app-line)] pb-3">
-              <div className="min-w-0"><p className="break-words font-medium">{card.word}</p><p className="break-words text-sm text-[var(--app-muted)]">你的答案：{result.answer || '不会 / 未填写'} · {card.section}</p></div>
+              <div className="min-w-0">
+                <p className="break-words font-medium">{card.word}{delayedFeedback && <span className="ml-2 text-sm text-[var(--app-muted)]">{result.passed ? '正确' : '错误'}</span>}</p>
+                <p className="break-words text-sm text-[var(--app-muted)]">你的答案：{result.answer || '不会 / 未填写'} · {card.section}</p>
+              </div>
               <Button variant="ghost" size="icon" aria-label={`播放 ${card.word}`} onClick={() => play(card)}><Volume2 className="h-4 w-4" /></Button>
             </div> : null
           })}
           {audioError && <p role="alert" className="text-sm text-red-600">{audioError}</p>}
         </div>}
       </section>}
-      {!active && mode === 'dictation' && !authLoading && <IELTSHistory key={owner} owner={owner} />}
+      {!active && (mode === 'dictation' || mode === 'assessment') && !authLoading && <IELTSHistory key={owner} owner={owner} />}
     </div>
   )
 }
